@@ -36,6 +36,11 @@
 
     <div class="toolbar">
       <input id="search" type="search" data-i18n-placeholder="search" placeholder="Buscar paquetes..." autocomplete="off">
+      <select id="sort" aria-label="Ordenar">
+        <option value="newest" data-i18n="sort_newest">Más nuevos</option>
+        <option value="rating" data-i18n="sort_rating">Mejor valorados</option>
+        <option value="downloads" data-i18n="sort_downloads">Más descargados</option>
+      </select>
       <button class="btn primary" id="open-upload" type="button" data-i18n="upload_button">SUBIR UN PAQUETE</button>
     </div>
 
@@ -54,6 +59,7 @@
     <form id="upload-form" method="dialog">
       <h2 data-i18n="upload_title">Subir un paquete</h2>
       <p class="hint" data-i18n="upload_hint">Crea el paquete en ByteBall (EDITOR → PAQUETES → CREAR PAQUETE): queda en Descargas/ByteBall/paquetes. Por ahora solo se aceptan paquetes con datos y formaciones.</p>
+      <p class="hint" data-i18n="upload_from_game">También puedes subirlo desde el juego: al crear el paquete, SUBIR A LA PÁGINA (elige la sección y explica lo que trae solo).</p>
       <label><span data-i18n="field_file">Archivo .bytepack</span>
         <input id="f-file" type="file" accept=".bytepack" required>
       </label>
@@ -110,6 +116,21 @@
       <div class="actions">
         <button class="btn" type="button" id="close-report" data-i18n="close">CERRAR</button>
         <button class="btn danger" type="submit" id="send-report" data-i18n="report_send">DENUNCIAR</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Otra sección -->
+  <dialog id="suggest-dialog">
+    <form id="suggest-form" method="dialog">
+      <h2 data-i18n="suggest_title">¿En qué sección debería estar?</h2>
+      <p class="hint" id="suggest-pack"></p>
+      <select id="s-category" aria-label="Sección"></select>
+      <p class="hint" data-i18n="suggest_hint">Cuando varias personas sugieren la misma sección, el paquete se mueve solo.</p>
+      <p class="message" id="suggest-message" role="status"></p>
+      <div class="actions">
+        <button class="btn" type="button" id="close-suggest" data-i18n="close">CERRAR</button>
+        <button class="btn primary" type="submit" id="send-suggest" data-i18n="suggest_send">SUGERIR</button>
       </div>
     </form>
   </dialog>

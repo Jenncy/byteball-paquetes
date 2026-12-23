@@ -11,8 +11,11 @@
  *   GET  ?action=list        lista pública para la página
  *   GET  ?action=catalog     catálogo para el juego (solo los oficiales)
  *   GET  ?pack=ID            la ficha que el juego baja al pegar el enlace (sus copias)
- *   POST {action:"upload"}   subir un paquete (desde la página)
+ *   POST {action:"upload"}   subir un paquete (desde la página o desde el juego: source "juego")
  *   POST {action:"report"}   denunciar un paquete
+ *   POST {action:"suggest"}  sugerir otra sección (con SUGGESTIONS_TO_MOVE iguales, se mueve sola)
+ *   POST {action:"delete"}   quitar un paquete propio (con la llave que recibió quien lo subió)
+ *   POST {action:"rate"}     valorar un paquete (de 1 a 5 estrellas)
  */
 
 var CONFIG = {
@@ -20,7 +23,13 @@ var CONFIG = {
   MAX_BYTES: 20 * 1024 * 1024,        // tamaño máximo de un paquete (20 MB)
   DAILY_UPLOADS: 100,                 // subidas al día, entre todos
   DAILY_REPORTS: 300,                 // denuncias al día, entre todos
+  DAILY_SUGGESTIONS: 300,             // sugerencias de sección al día, entre todos
+  DAILY_RATINGS: 2000,                // valoraciones al día, entre todos
   REPORTS_TO_HIDE: 3,                 // con tantas denuncias, se oculta hasta que lo revises
+  SUGGESTIONS_TO_MOVE: 3,             // con tantas sugerencias de la misma sección, se mueve a ella
+  MAX_RECORDS: 60000,                 // registros de datos como mucho en un paquete
+  DATA_KINDS: ['countries', 'leagues', 'stadiums', 'teams', 'players', 'competitions'],
+  DATA_META: ['schema', 'exported'],
   FOLDER_NAME: 'ByteBall · Paquetes',
   ALLOWED_FILES: ['pack.json', 'data/overrides.json', 'formations/formations.json'],
   USER_CATEGORIES: ['temporadas', 'equipos', 'comunidad'],
@@ -29,7 +38,8 @@ var CONFIG = {
 };
 
 var HEADERS = ['id', 'estado', 'oficial', 'categoria', 'nombre', 'autor', 'descripcion', 'contenido',
-  'bytes', 'fecha', 'copias', 'denuncias', 'descargas', 'motivos'];
+  'bytes', 'fecha', 'copias', 'denuncias', 'descargas', 'motivos', 'sugerencias', 'origen', 'resumen', 'llave',
+  'votos', 'estrellas'];
 var COL = {};
 HEADERS.forEach(function (name, i) { COL[name] = i; });
 
@@ -113,10 +123,15 @@ function listPublic_() {
 function publicInfo_(row) {
   var contents = {};
   try { contents = JSON.parse(row.contenido || '{}'); } catch (err) { contents = {}; }
+  var summary = {};
+  try { summary = JSON.parse(row.resumen || '{}') || {}; } catch (err) { summary = {}; }
   return {
     id: row.id, official: row.oficial === true, category: row.categoria, name: row.nombre, author: row.autor,
     description: row.descripcion, contents: contents, bytes: Number(row.bytes) || 0,
-    date: row.fecha instanceof Date ? row.fecha.toISOString() : String(row.fecha), downloads: Number(row.descargas) || 0
+    date: row.fecha instanceof Date ? row.fecha.toISOString() : String(row.fecha), downloads: Number(row.descargas) || 0,
+    summary: summary, source: row.origen || '',
+    votes: Number(row.votos) || 0,
+    rating: Number(row.votos) > 0 ? Math.round(Number(row.estrellas) / Number(row.votos) * 10) / 10 : 0
   };
 }
 
@@ -146,7 +161,7 @@ function packCard_(id) {
   for (var i = 0; i < ids.length; i++) {
     mirrors.push('https://drive.usercontent.google.com/download?id=' + ids[(start + i) % ids.length] + '&export=download&confirm=t');
   }
-  return { format: CONFIG.LINK_FORMAT, ok: true, name: found.row.nombre, mirrors: mirrors };
+  return { format: CONFIG.LINK_FORMAT, ok: true, id: found.row.id, name: found.row.nombre, mirrors: mirrors };
 }
 
 
@@ -165,6 +180,9 @@ function doPost(e) {
   try {
     if (body.action === 'upload') return json_(upload_(body));
     if (body.action === 'report') return json_(report_(body));
+    if (body.action === 'suggest') return json_(suggest_(body));
+    if (body.action === 'delete') return json_(deleteOwn_(body));
+    if (body.action === 'rate') return json_(rate_(body));
     return json_({ ok: false, error: 'bad_request' });
   } catch (err) {
     return json_({ ok: false, error: 'server' });
@@ -214,9 +232,19 @@ function upload_(body) {
   row[COL.denuncias] = 0;
   row[COL.descargas] = 0;
   row[COL.motivos] = '';
+  row[COL.sugerencias] = '';
+  row[COL.origen] = body.source === 'juego' ? 'juego' : 'página';
+  // Qué trae: el resumen del juego (con los nombres) o, desde la página, uno sacado de los datos.
+  var summary = body.source === 'juego' && isObject_(body.summary) ? cleanSummary_(body.summary) : summaryFromData_(check.data, check.formations);
+  row[COL.resumen] = JSON.stringify(summary);
+  // La llave para quitarlo: solo la recibe quien lo sube; aquí se guarda su huella, no la llave.
+  var key = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  row[COL.llave] = keyHash_(key);
+  row[COL.votos] = 0;
+  row[COL.estrellas] = 0;
   sheet_().appendRow(row);
   countToday_('uploads');
-  return { ok: true, id: id, link: ScriptApp.getService().getUrl() + '?pack=' + id };
+  return { ok: true, id: id, key: key, link: ScriptApp.getService().getUrl() + '?pack=' + id };
 }
 
 /** Que sea un .bytepack de verdad y solo con datos y formaciones. */
@@ -245,11 +273,15 @@ function checkPack_(bytes) {
     found[fileName] = parsed;
   }
   var info = found['pack.json'];
-  if (!info || info.format !== CONFIG.PACK_FORMAT) return { ok: false, error: 'not_a_pack' };
+  if (!isObject_(info) || info.format !== CONFIG.PACK_FORMAT) return { ok: false, error: 'not_a_pack' };
   if (!found['data/overrides.json'] && !found['formations/formations.json']) return { ok: false, error: 'empty_pack' };
+  if (found['data/overrides.json'] && !goodData_(found['data/overrides.json'])) return { ok: false, error: 'bad_data' };
+  if (found['formations/formations.json'] && !goodFormations_(found['formations/formations.json'])) return { ok: false, error: 'bad_data' };
   var listed = info.contents || {};
   return {
     ok: true,
+    data: found['data/overrides.json'] || {},
+    formations: found['formations/formations.json'] || {},
     contents: {
       data: found['data/overrides.json'] ? (Number(listed.data) || 0) : 0,
       formations: found['formations/formations.json'] ? (Number(listed.formations) || 0) : 0,
@@ -289,16 +321,190 @@ function report_(body) {
 }
 
 
+/** Otra sección para un paquete (no es una denuncia): con varias iguales, se mueve sola. */
+function suggest_(body) {
+  var id = String(body.id || '');
+  var category = String(body.category || '');
+  if (!id || CONFIG.USER_CATEGORIES.indexOf(category) < 0) return { ok: false, error: 'missing_fields' };
+  if (!underDailyLimit_('suggestions', CONFIG.DAILY_SUGGESTIONS)) return { ok: false, error: 'daily_limit' };
+  var found = findRow_(id);
+  if (!found) return { ok: false, error: 'not_found' };
+  if (found.row.categoria === category) return { ok: true, moved: false };
+  var votes = {};
+  try { votes = JSON.parse(found.row.sugerencias || '{}') || {}; } catch (err) { votes = {}; }
+  votes[category] = (Number(votes[category]) || 0) + 1;
+  var line = found.index + 1;
+  var moved = false;
+  if (votes[category] >= CONFIG.SUGGESTIONS_TO_MOVE && found.row.oficial !== true) {
+    found.sheet.getRange(line, COL.categoria + 1).setValue(category);
+    votes = {};
+    moved = true;
+  }
+  found.sheet.getRange(line, COL.sugerencias + 1).setValue(Object.keys(votes).length ? JSON.stringify(votes) : '');
+  countToday_('suggestions');
+  return { ok: true, moved: moved };
+}
+
+
+/** Quien lo subió lo quita (con su llave): deja de verse y sus archivos van a la papelera. */
+function deleteOwn_(body) {
+  var id = String(body.id || '');
+  var key = String(body.key || '');
+  if (!id || !key) return { ok: false, error: 'missing_fields' };
+  var found = findRow_(id);
+  if (!found || !found.row.llave || found.row.llave !== keyHash_(key)) return { ok: false, error: 'bad_key' };
+  var line = found.index + 1;
+  String(found.row.copias || '').split(',').filter(String).forEach(function (fileId) {
+    try { DriveApp.getFileById(fileId).setTrashed(true); } catch (err) { /* ya no estaba */ }
+  });
+  found.sheet.getRange(line, COL.estado + 1).setValue(STATE_REMOVED);
+  found.sheet.getRange(line, COL.copias + 1).setValue('');
+  found.sheet.getRange(line, COL.motivos + 1).setValue(('Quitado por quien lo subió.\n' + String(found.row.motivos || '')).slice(0, 4000));
+  return { ok: true };
+}
+
+
+/** Una valoración de 1 a 5 estrellas (la página y el juego recuerdan que ya se votó). */
+function rate_(body) {
+  var id = String(body.id || '');
+  var stars = Math.round(Number(body.stars) || 0);
+  if (!id || stars < 1 || stars > 5) return { ok: false, error: 'missing_fields' };
+  if (!underDailyLimit_('ratings', CONFIG.DAILY_RATINGS)) return { ok: false, error: 'daily_limit' };
+  var found = findRow_(id);
+  if (!found || found.row.estado !== STATE_PUBLISHED) return { ok: false, error: 'not_found' };
+  var votes = (Number(found.row.votos) || 0) + 1;
+  var total = (Number(found.row.estrellas) || 0) + stars;
+  var line = found.index + 1;
+  found.sheet.getRange(line, COL.votos + 1).setValue(votes);
+  found.sheet.getRange(line, COL.estrellas + 1).setValue(total);
+  countToday_('ratings');
+  return { ok: true, votes: votes, rating: Math.round(total / votes * 10) / 10 };
+}
+
+
 // --- Ayudas ---------------------------------------------------------------------------------------
+
+function keyHash_(key) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, key, Utilities.Charset.UTF_8).map(function (b) {
+    return ('0' + (b & 0xff).toString(16)).slice(-2);
+  }).join('');
+}
+
+/** El resumen que manda el juego, limpio: solo lo que la página sabe enseñar, textos cortos y listas
+ * cortas. */
+function cleanSummary_(input) {
+  var out = {};
+  function names(list, max) {
+    return (Array.isArray(list) ? list : []).slice(0, max).map(function (item) { return clean_(item, 60); }).filter(String);
+  }
+  if (Array.isArray(input.new_teams)) {
+    out.new_teams = input.new_teams.slice(0, 50).filter(isObject_).map(function (team) {
+      return { name: clean_(team.name, 40), players: Math.max(0, Math.min(999, Number(team.players) || 0)) };
+    });
+  }
+  if (Array.isArray(input.changed_teams)) {
+    out.changed_teams = input.changed_teams.slice(0, 50).filter(isObject_).map(function (team) {
+      return { name: clean_(team.name, 40), fields: names(team.fields, 12) };
+    });
+  }
+  if (Array.isArray(input.leagues)) out.leagues = names(input.leagues, 50);
+  if (Array.isArray(input.formations)) out.formations = names(input.formations, 50);
+  ['players', 'stadiums', 'countries', 'competitions', 'more_teams'].forEach(function (key) {
+    var value = Number(input[key]) || 0;
+    if (value > 0) out[key] = Math.min(999999, value);
+  });
+  return out;
+}
+
+/** Un resumen sacado de los datos (lo que se sube desde la página): equipos nuevos con su nombre,
+ * cuántos cambiados, jugadores, ligas renombradas y formaciones. */
+function summaryFromData_(data, formations) {
+  var out = {};
+  var teams = isObject_(data.teams) ? data.teams : {};
+  var players = isObject_(data.players) ? data.players : {};
+  var perTeam = {};
+  Object.keys(players).forEach(function (id) {
+    var team = String((players[id] || {}).team || '');
+    perTeam[team] = (perTeam[team] || 0) + 1;
+  });
+  var created = [];
+  var changed = [];
+  Object.keys(teams).forEach(function (id) {
+    var record = teams[id] || {};
+    if (/^USR_T/.test(id) && record.name) {
+      created.push({ name: clean_(record.name, 40), players: perTeam[id] || 0 });
+    } else {
+      var fields = Object.keys(record).filter(function (key) { return key !== 'id' && key !== 'schema' && key !== 'players'; });
+      changed.push({ name: clean_(record.name || id, 40), fields: fields.slice(0, 12) });
+    }
+  });
+  if (created.length) out.new_teams = created.slice(0, 50);
+  if (changed.length) out.changed_teams = changed.slice(0, 50);
+  if (changed.length > 50) out.more_teams = changed.length - 50;
+  var createdPlayers = created.reduce(function (sum, team) { return sum + team.players; }, 0);
+  var otherPlayers = Object.keys(players).length - createdPlayers;
+  if (otherPlayers > 0) out.players = otherPlayers;
+  if (isObject_(data.leagues)) {
+    var leagues = Object.keys(data.leagues).map(function (id) { return clean_((data.leagues[id] || {}).name || id, 60); });
+    if (leagues.length) out.leagues = leagues.slice(0, 50);
+  }
+  ['stadiums', 'countries', 'competitions'].forEach(function (kind) {
+    if (isObject_(data[kind]) && Object.keys(data[kind]).length) out[kind] = Object.keys(data[kind]).length;
+  });
+  if (isObject_(formations) && Array.isArray(formations.items) && formations.items.length) {
+    out.formations = formations.items.slice(0, 50).map(function (item) { return clean_((item || {}).name || '', 40); }).filter(String);
+  }
+  return out;
+}
+
+function isObject_(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** data/overrides.json con la forma de un archivo de cambios del juego: solo tipos conocidos, cada
+ * uno con registros {id: {campos}} de ids cortos, y no demasiados. */
+function goodData_(data) {
+  if (!isObject_(data)) return false;
+  var total = 0;
+  var keys = Object.keys(data);
+  for (var k = 0; k < keys.length; k++) {
+    var kind = keys[k];
+    if (CONFIG.DATA_META.indexOf(kind) >= 0) continue;
+    if (CONFIG.DATA_KINDS.indexOf(kind) < 0 || !isObject_(data[kind])) return false;
+    var ids = Object.keys(data[kind]);
+    for (var i = 0; i < ids.length; i++) {
+      if (ids[i].length === 0 || ids[i].length > 40 || !isObject_(data[kind][ids[i]])) return false;
+    }
+    total += ids.length;
+  }
+  return total > 0 && total <= CONFIG.MAX_RECORDS;
+}
+
+function goodFormations_(data) {
+  if (!isObject_(data) || !Array.isArray(data.items) || data.items.length > 200) return false;
+  for (var i = 0; i < data.items.length; i++) {
+    if (!isObject_(data.items[i])) return false;
+  }
+  return true;
+}
 
 function json_(object) {
   return ContentService.createTextOutput(JSON.stringify(object)).setMimeType(ContentService.MimeType.JSON);
 }
 
+var sheetCache_ = null;
+
 function sheet_() {
+  if (sheetCache_) return sheetCache_;
   var id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
   var book = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
-  return book.getSheetByName('Paquetes');
+  var sheet = book.getSheetByName('Paquetes');
+  // Las columnas nuevas de una versión más nueva del programa: sus títulos, al final.
+  if (sheet && sheet.getLastColumn() < HEADERS.length) {
+    sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]).setFontWeight('bold');
+  }
+  sheetCache_ = sheet;
+  return sheet;
 }
 
 function rows_() {

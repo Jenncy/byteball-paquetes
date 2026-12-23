@@ -79,7 +79,45 @@
       err_daily_limit: "Por hoy se llegó al límite. Inténtalo mañana.",
       err_busy: "Hay mucha gente subiendo ahora. Inténtalo en un momento.",
       err_not_found: "Ese paquete ya no está.",
-      err_generic: "Algo falló. Inténtalo de nuevo en un rato."
+      err_generic: "Algo falló. Inténtalo de nuevo en un rato.",
+      err_bad_data: "Los datos del paquete no tienen la forma correcta. Créalo de nuevo con ByteBall.",
+      from_game: "DESDE EL JUEGO",
+      from_page: "DESDE LA PÁGINA",
+      what_title: "Qué trae",
+      sum_new_teams: "Equipos nuevos",
+      sum_changed_teams: "Equipos cambiados",
+      sum_players: "Jugadores cambiados: %s",
+      sum_leagues: "Ligas",
+      sum_stadiums: "Estadios: %s",
+      sum_countries: "Países: %s",
+      sum_competitions: "Copas: %s",
+      sum_formations: "Formaciones",
+      sum_squad: "%s jugadores",
+      sum_more: "y %s más",
+      field_names: { name: "nombre", short_name: "siglas", kits: "uniformes", crest_shape: "escudo", stadium: "estadio", league: "liga", country: "país", prestige: "prestigio", formation: "formación", roles: "roles", lineup: "alineación", rest_of_world: "resto del mundo" },
+      other_section: "¿OTRA SECCIÓN?",
+      suggest_title: "¿En qué sección debería estar?",
+      suggest_hint: "Cuando varias personas sugieren la misma sección, el paquete se mueve solo.",
+      suggest_send: "SUGERIR",
+      suggested: "¡Gracias por la sugerencia!",
+      suggest_moved: "¡Hecho! El paquete ya está en su nueva sección.",
+      upload_from_game: "También puedes subirlo desde el juego: al crear el paquete, SUBIR A LA PÁGINA (elige la sección y explica lo que trae solo).",
+      delete_button: "ELIMINAR",
+      delete_confirm: "¿Eliminar este paquete de la página? Ya no se podrá descargar.",
+      deleted: "Paquete eliminado",
+      yours: "TUYO",
+      uploaded_owner: "Este navegador recuerda que es tuyo: desde aquí podrás eliminarlo cuando quieras.",
+      err_bad_key: "No se pudo eliminar: este paquete no se subió desde este navegador.",
+      votes: "%s votos",
+      one_vote: "1 voto",
+      no_votes: "Sin votos aún",
+      rate_label: "Valóralo:",
+      your_vote: "Tu voto:",
+      rated: "¡Gracias por valorarlo!",
+      sort_label: "Ordenar",
+      sort_newest: "Más nuevos",
+      sort_rating: "Mejor valorados",
+      sort_downloads: "Más descargados"
     },
     en: {
       title: "Packs",
@@ -153,7 +191,45 @@
       err_daily_limit: "Today's limit was reached. Try again tomorrow.",
       err_busy: "Many people are uploading right now. Try again in a moment.",
       err_not_found: "That pack is no longer available.",
-      err_generic: "Something went wrong. Try again in a while."
+      err_generic: "Something went wrong. Try again in a while.",
+      err_bad_data: "The pack data does not have the right shape. Create it again with ByteBall.",
+      from_game: "FROM THE GAME",
+      from_page: "FROM THE WEBSITE",
+      what_title: "What it brings",
+      sum_new_teams: "New teams",
+      sum_changed_teams: "Changed teams",
+      sum_players: "Changed players: %s",
+      sum_leagues: "Leagues",
+      sum_stadiums: "Stadiums: %s",
+      sum_countries: "Countries: %s",
+      sum_competitions: "Cups: %s",
+      sum_formations: "Formations",
+      sum_squad: "%s players",
+      sum_more: "and %s more",
+      field_names: { name: "name", short_name: "short name", kits: "kits", crest_shape: "crest", stadium: "stadium", league: "league", country: "country", prestige: "prestige", formation: "formation", roles: "roles", lineup: "lineup", rest_of_world: "rest of the world" },
+      other_section: "OTHER SECTION?",
+      suggest_title: "Which section should it be in?",
+      suggest_hint: "When several people suggest the same section, the pack moves on its own.",
+      suggest_send: "SUGGEST",
+      suggested: "Thanks for the suggestion!",
+      suggest_moved: "Done! The pack is now in its new section.",
+      upload_from_game: "You can also upload it from the game: after creating the pack, UPLOAD TO THE WEBSITE (it picks the section and describes what it brings).",
+      delete_button: "DELETE",
+      delete_confirm: "Delete this pack from the website? It will no longer be downloadable.",
+      deleted: "Pack deleted",
+      yours: "YOURS",
+      uploaded_owner: "This browser remembers it is yours: you can delete it from here whenever you want.",
+      err_bad_key: "It could not be deleted: this pack was not uploaded from this browser.",
+      votes: "%s votes",
+      one_vote: "1 vote",
+      no_votes: "No votes yet",
+      rate_label: "Rate it:",
+      your_vote: "Your vote:",
+      rated: "Thanks for rating it!",
+      sort_label: "Sort",
+      sort_newest: "Newest",
+      sort_rating: "Top rated",
+      sort_downloads: "Most downloaded"
     }
   };
 
@@ -173,8 +249,36 @@
   var failed = false;
   var tab = "all";
   var reporting = null;
+  var suggesting = null;
 
   function $(id) { return document.getElementById(id); }
+
+  // Las llaves de los paquetes subidos desde este navegador (para poder eliminarlos).
+  function ownKeys() {
+    try { return JSON.parse(localStorage.getItem("byteball_keys") || "{}") || {}; } catch (err) { return {}; }
+  }
+
+  // Lo que ya valoró este navegador: id → estrellas.
+  function ownVotes() {
+    try { return JSON.parse(localStorage.getItem("byteball_votes") || "{}") || {}; } catch (err) { return {}; }
+  }
+
+  function saveVote(id, stars) {
+    var votes = ownVotes();
+    votes[id] = stars;
+    localStorage.setItem("byteball_votes", JSON.stringify(votes));
+  }
+
+  function starText(value) {
+    var full = Math.round(value);
+    return "★★★★★".slice(0, full) + "☆☆☆☆☆".slice(0, 5 - full);
+  }
+
+  function saveKey(id, key) {
+    var keys = ownKeys();
+    if (key) keys[id] = key; else delete keys[id];
+    localStorage.setItem("byteball_keys", JSON.stringify(keys));
+  }
 
   function t(key) {
     return (TEXT[lang] && TEXT[lang][key]) || TEXT.es[key] || key;
@@ -231,6 +335,10 @@
       return [pack.name, pack.author, pack.description].join(" ").toLowerCase().indexOf(query) >= 0;
     }).sort(function (a, b) {
       if (a.official !== b.official) return a.official ? -1 : 1;
+      var order = $("sort").value;
+      if (order === "rating" && (b.rating || 0) !== (a.rating || 0)) return (b.rating || 0) - (a.rating || 0);
+      if (order === "rating" && (b.votes || 0) !== (a.votes || 0)) return (b.votes || 0) - (a.votes || 0);
+      if (order === "downloads" && (b.downloads || 0) !== (a.downloads || 0)) return (b.downloads || 0) - (a.downloads || 0);
       return String(b.date).localeCompare(String(a.date));
     });
   }
@@ -268,7 +376,12 @@
 
   function card(pack) {
     var box = el("article", "card" + (pack.official ? " official" : ""));
-    box.appendChild(el("span", "tag" + (pack.official ? " official" : ""), pack.official ? t("official") : t("cat_" + pack.category).toUpperCase()));
+    var tags = el("div", "tags");
+    tags.appendChild(el("span", "tag" + (pack.official ? " official" : ""), pack.official ? t("official") : t("cat_" + pack.category).toUpperCase()));
+    if (pack.source) tags.appendChild(el("span", "tag source" + (pack.source === "juego" ? " game" : ""), pack.source === "juego" ? t("from_game") : t("from_page")));
+    var mine = ownKeys()[pack.id];
+    if (mine) tags.appendChild(el("span", "tag mine", t("yours")));
+    box.appendChild(tags);
     box.appendChild(el("h3", "", pack.name));
     box.appendChild(el("div", "meta", t("by") + " " + pack.author + " · " + dateText(pack.date) + " · " + sizeText(pack.bytes) + " · " + pack.downloads + " " + t("downloads")));
     if (pack.description) box.appendChild(el("p", "desc", pack.description));
@@ -276,6 +389,9 @@
     if (pack.contents && pack.contents.data) contents.push(fmt("contents_data", pack.contents.data));
     if (pack.contents && pack.contents.formations) contents.push(fmt("contents_formations", pack.contents.formations));
     if (contents.length) box.appendChild(el("div", "contents", contents.join(" · ")));
+    var what = summaryBlock(pack.summary || {});
+    if (what) box.appendChild(what);
+    box.appendChild(ratingRow(pack));
     var buttons = el("div", "buttons");
     var copy = el("button", "btn small primary", t("copy_link"));
     copy.type = "button";
@@ -286,11 +402,65 @@
     var report = el("button", "btn small link", t("report"));
     report.type = "button";
     report.addEventListener("click", function () { openReport(pack); });
+    var other = el("button", "btn small link", t("other_section"));
+    other.type = "button";
+    other.addEventListener("click", function () { openSuggest(pack); });
     buttons.appendChild(copy);
     buttons.appendChild(download);
+    buttons.appendChild(other);
     buttons.appendChild(report);
+    if (mine) {
+      var remove = el("button", "btn small danger", t("delete_button"));
+      remove.type = "button";
+      remove.addEventListener("click", function () { deletePack(pack, remove); });
+      buttons.appendChild(remove);
+    }
     box.appendChild(buttons);
     return box;
+  }
+
+  // "Qué trae": lo que el juego (o los datos) dicen del paquete; listas largas, recortadas.
+  function listText(items, max) {
+    var shown = items.slice(0, max);
+    var text = shown.join(", ");
+    if (items.length > max) text += " " + fmt("sum_more", items.length - max);
+    return text;
+  }
+
+  function fieldText(fields) {
+    var names = TEXT[lang].field_names || {};
+    return (fields || []).map(function (field) { return names[field] || field; }).join(", ");
+  }
+
+  function summaryBlock(summary) {
+    var lines = [];
+    if (summary.new_teams && summary.new_teams.length) {
+      lines.push(t("sum_new_teams") + ": " + listText(summary.new_teams.map(function (team) {
+        return team.name + (team.players ? " (" + fmt("sum_squad", team.players) + ")" : "");
+      }), 4));
+    }
+    if (summary.changed_teams && summary.changed_teams.length) {
+      var changed = summary.changed_teams.map(function (team) {
+        return team.name + (team.fields && team.fields.length ? " (" + fieldText(team.fields) + ")" : "");
+      });
+      var extra = Math.max(changed.length - 3, 0) + (Number(summary.more_teams) || 0);
+      var text = changed.slice(0, 3).join(", ");
+      if (extra) text += " " + fmt("sum_more", extra);
+      lines.push(t("sum_changed_teams") + ": " + text);
+    }
+    if (summary.players) lines.push(fmt("sum_players", summary.players));
+    if (summary.leagues && summary.leagues.length) lines.push(t("sum_leagues") + ": " + listText(summary.leagues, 3));
+    ["stadiums", "countries", "competitions"].forEach(function (kind) {
+      if (summary[kind]) lines.push(fmt("sum_" + kind, summary[kind]));
+    });
+    if (summary.formations && summary.formations.length) lines.push(t("sum_formations") + ": " + listText(summary.formations, 4));
+    if (!lines.length) return null;
+    var block = el("div", "what");
+    block.appendChild(el("strong", "", t("what_title")));
+    var list = el("ul", "");
+    lines.forEach(function (line) { list.appendChild(el("li", "", line)); });
+    block.appendChild(list);
+    return block;
   }
 
   function toast(text) {
@@ -394,7 +564,8 @@
     }).then(function (data) {
       $("send-upload").disabled = false;
       if (!data.ok) { setMessage("upload-message", errorText(data.error), "error"); return; }
-      setMessage("upload-message", t("uploaded"), "ok");
+      if (data.key) saveKey(data.id, data.key);
+      setMessage("upload-message", t("uploaded") + " " + t("uploaded_owner"), "ok");
       $("upload-link").textContent = data.link;
       $("upload-result").hidden = false;
       $("send-upload").disabled = true;
@@ -436,6 +607,121 @@
     });
   }
 
+  // --- Valorar ---
+
+  function ratingRow(pack) {
+    var row = el("div", "rating");
+    var votes = Number(pack.votes) || 0;
+    var average = el("span", "average");
+    average.appendChild(el("span", "stars", starText(pack.rating || 0)));
+    average.appendChild(document.createTextNode(votes ? " " + (pack.rating || 0).toFixed(1) + " · " + (votes === 1 ? t("one_vote") : fmt("votes", votes)) : " " + t("no_votes")));
+    row.appendChild(average);
+    var mine = ownVotes()[pack.id];
+    var picker = el("span", "picker");
+    if (mine) {
+      picker.appendChild(document.createTextNode(t("your_vote") + " "));
+      picker.appendChild(el("span", "stars mine", starText(mine)));
+    } else {
+      picker.appendChild(document.createTextNode(t("rate_label") + " "));
+      for (var star = 1; star <= 5; star++) {
+        var button = el("button", "star", "☆");
+        button.type = "button";
+        button.setAttribute("aria-label", star + " / 5");
+        button.dataset.star = String(star);
+        button.addEventListener("mouseenter", function (event) { lightStars(picker, Number(event.target.dataset.star)); });
+        button.addEventListener("focus", function (event) { lightStars(picker, Number(event.target.dataset.star)); });
+        button.addEventListener("click", function (event) { ratePack(pack, Number(event.target.dataset.star), picker); });
+        picker.appendChild(button);
+      }
+      picker.addEventListener("mouseleave", function () { lightStars(picker, 0); });
+    }
+    row.appendChild(picker);
+    return row;
+  }
+
+  function lightStars(picker, upTo) {
+    picker.querySelectorAll(".star").forEach(function (button) {
+      button.textContent = Number(button.dataset.star) <= upTo ? "★" : "☆";
+    });
+  }
+
+  function ratePack(pack, stars, picker) {
+    picker.querySelectorAll(".star").forEach(function (button) { button.disabled = true; });
+    post({ action: "rate", id: pack.id, stars: stars }).then(function (data) {
+      if (!data.ok) {
+        picker.querySelectorAll(".star").forEach(function (button) { button.disabled = false; });
+        toast(errorText(data.error));
+        return;
+      }
+      saveVote(pack.id, stars);
+      pack.votes = data.votes;
+      pack.rating = data.rating;
+      toast(t("rated"));
+      render();
+    }).catch(function () {
+      picker.querySelectorAll(".star").forEach(function (button) { button.disabled = false; });
+      toast(t("err_generic"));
+    });
+  }
+
+  // --- Eliminar uno propio ---
+
+  function deletePack(pack, button) {
+    if (!window.confirm(t("delete_confirm") + "\n\n" + pack.name)) return;
+    button.disabled = true;
+    post({ action: "delete", id: pack.id, key: ownKeys()[pack.id] || "" }).then(function (data) {
+      if (!data.ok) {
+        button.disabled = false;
+        toast(errorText(data.error));
+        return;
+      }
+      saveKey(pack.id, null);
+      toast(t("deleted"));
+      packs = packs.filter(function (item) { return item.id !== pack.id; });
+      render();
+    }).catch(function () {
+      button.disabled = false;
+      toast(t("err_generic"));
+    });
+  }
+
+  // --- Otra sección (no es una denuncia) ---
+
+  function openSuggest(pack) {
+    suggesting = pack;
+    var select = $("s-category");
+    select.innerHTML = "";
+    ["temporadas", "equipos", "comunidad"].forEach(function (category) {
+      if (category === pack.category) return;
+      var option = document.createElement("option");
+      option.value = category;
+      option.textContent = t("cat_" + category);
+      select.appendChild(option);
+    });
+    $("suggest-pack").textContent = pack.name + " · " + t("cat_" + pack.category);
+    $("send-suggest").disabled = false;
+    setMessage("suggest-message", "", "");
+    $("suggest-dialog").showModal();
+  }
+
+  function sendSuggest(event) {
+    event.preventDefault();
+    if (!suggesting) return;
+    $("send-suggest").disabled = true;
+    post({ action: "suggest", id: suggesting.id, category: $("s-category").value }).then(function (data) {
+      if (!data.ok) {
+        $("send-suggest").disabled = false;
+        setMessage("suggest-message", errorText(data.error), "error");
+        return;
+      }
+      setMessage("suggest-message", data.moved ? t("suggest_moved") : t("suggested"), "ok");
+      if (data.moved) { loaded = false; load(); }
+    }).catch(function () {
+      $("send-suggest").disabled = false;
+      setMessage("suggest-message", t("err_generic"), "error");
+    });
+  }
+
   // --- Arranque ---
 
   $("lang").addEventListener("click", function () {
@@ -444,12 +730,15 @@
     applyLanguage();
   });
   $("search").addEventListener("input", render);
+  $("sort").addEventListener("change", render);
   $("open-upload").addEventListener("click", openUpload);
   $("close-upload").addEventListener("click", function () { $("upload-dialog").close(); });
   $("upload-form").addEventListener("submit", sendUpload);
   $("copy-upload-link").addEventListener("click", function () { copyText($("upload-link").textContent); });
   $("close-report").addEventListener("click", function () { $("report-dialog").close(); });
   $("report-form").addEventListener("submit", sendReport);
+  $("close-suggest").addEventListener("click", function () { $("suggest-dialog").close(); });
+  $("suggest-form").addEventListener("submit", sendSuggest);
 
   applyLanguage();
   load();

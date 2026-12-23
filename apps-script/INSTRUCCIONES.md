@@ -30,8 +30,16 @@ Se hace una sola vez, con la cuenta de Google que tiene el espacio en Drive. Uno
 3. **Ejecutar como: Yo**. **Quién tiene acceso: Cualquier usuario** (sin cuenta).
 4. **Implementar**. Copia la **URL de la aplicación web** (termina en `/exec`) y pásamela.
 
-Si un día cambio el programa, se actualiza con **Implementar → Gestionar implementaciones → editar
-(lápiz) → Versión: Nueva versión → Implementar**. Así la URL no cambia.
+## Cuando cambio el programa (una versión nueva de Code.gs)
+
+1. En la hoja: **Extensiones → Apps Script**.
+2. Borra todo el contenido de `Código.gs` y pega el nuevo [`Code.gs`](Code.gs). **Guardar**.
+3. **Implementar → Gestionar implementaciones → editar (lápiz) → Versión: Nueva versión → Implementar.**
+   Así la URL no cambia (si haces una implementación nueva, la URL cambia y habría que actualizar
+   el juego).
+4. Si pide permisos otra vez, acéptalos como la primera vez.
+
+Las columnas nuevas aparecen solas al final de la hoja la primera vez que se use.
 
 ## Tu panel: la hoja "Paquetes"
 
@@ -43,6 +51,11 @@ Si un día cambio el programa, se actualiza con **Implementar → Gestionar impl
 | denuncias / motivos | cuántas y por qué (además te llega un correo con cada una) |
 | descargas | cuántas veces se pidió el enlace |
 | copias | los archivos en Drive (no los toques) |
+| sugerencias | "¿OTRA SECCIÓN?" de la página: con 3 iguales, el paquete se mueve solo (no a los oficiales) |
+| origen | `juego` o `página`: desde dónde se subió (la insignia de la página) |
+| resumen | qué trae (equipos nuevos, cambiados, ligas, formaciones), lo que enseña la página |
+| llave | la huella de la llave de quien lo subió (para que pueda quitarlo; no la toques) |
+| votos / estrellas | las valoraciones: la media es estrellas ÷ votos |
 
 - **Retirar un paquete:** pon su estado en `retirado` y usa el menú **ByteBall → Aplicar retiradas**:
   sus archivos van a la papelera de Drive y ya no se pueden bajar.
@@ -52,7 +65,12 @@ Si un día cambio el programa, se actualiza con **Implementar → Gestionar impl
 
 ## Límites (para que lo sepas)
 
-- Por paquete: 20 MB. Al día: 100 subidas y 300 denuncias entre todos.
+- Por paquete: 20 MB. Al día, entre todos: 100 subidas, 300 denuncias, 300 sugerencias de sección y
+  2000 valoraciones.
+- Se revisa la forma de los datos: solo tipos que existen en el juego (países, ligas, estadios,
+  equipos, jugadores, copas) y no más de 60 000 registros.
+- Quien sube un paquete recibe una llave: desde el juego (MIS PAQUETES → MIS SUBIDAS) o desde el
+  mismo navegador puede quitarlo. Sus archivos van a la papelera y en la hoja queda `retirado`.
 - Solo datos y formaciones: si un paquete lleva escudos o canciones, se rechaza con "próximamente".
 - Cada paquete se guarda 3 veces: si Google bloquea una copia por demasiadas descargas, el juego
   baja otra sola.
