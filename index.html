@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ByteBall · Paquetes</title>
+  <meta name="description" content="Paquetes de datos para ByteBall: plantillas, temporadas pasadas, ligas y formaciones.">
+  <link rel="icon" href="assets/icon_32.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-inner">
+      <img class="logo" src="assets/icon_256.png" alt="" width="72" height="72">
+      <div>
+        <h1>ByteBall · <span data-i18n="title">Paquetes</span></h1>
+        <p class="lead" data-i18n="lead">Datos, temporadas pasadas, ligas y formaciones hechos por la comunidad.</p>
+      </div>
+      <button class="lang" id="lang" type="button" aria-label="Idioma / Language">EN</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="howto" aria-labelledby="howto-title">
+      <h2 id="howto-title" data-i18n="howto_title">Cómo instalar un paquete</h2>
+      <ol>
+        <li data-i18n="howto_1">Elige un paquete y pulsa COPIAR ENLACE.</li>
+        <li data-i18n="howto_2">En ByteBall: EDITOR → PAQUETES → DESDE UN ENLACE.</li>
+        <li data-i18n="howto_3">Pega el enlace, acepta y elige si va a un perfil nuevo o al que usas.</li>
+      </ol>
+    </section>
+
+    <div class="notice" id="notice" hidden></div>
+
+    <nav class="tabs" id="tabs" aria-label="Secciones"></nav>
+
+    <div class="toolbar">
+      <input id="search" type="search" data-i18n-placeholder="search" placeholder="Buscar paquetes..." autocomplete="off">
+      <button class="btn primary" id="open-upload" type="button" data-i18n="upload_button">SUBIR UN PAQUETE</button>
+    </div>
+
+    <p class="status" id="status" data-i18n="loading">Cargando paquetes...</p>
+    <div class="grid" id="grid"></div>
+  </main>
+
+  <footer>
+    <a href="condiciones.html" id="terms-link" data-i18n="terms">Condiciones y retirada de contenido</a>
+    <span>·</span>
+    <span data-i18n="footer_note">Solo datos por ahora: escudos y audio, próximamente.</span>
+  </footer>
+
+  <!-- Subir -->
+  <dialog id="upload-dialog">
+    <form id="upload-form" method="dialog">
+      <h2 data-i18n="upload_title">Subir un paquete</h2>
+      <p class="hint" data-i18n="upload_hint">Crea el paquete en ByteBall (EDITOR → PAQUETES → CREAR PAQUETE): queda en Descargas/ByteBall/paquetes. Por ahora solo se aceptan paquetes con datos y formaciones.</p>
+      <label><span data-i18n="field_file">Archivo .bytepack</span>
+        <input id="f-file" type="file" accept=".bytepack" required>
+      </label>
+      <label><span data-i18n="field_name">Nombre del paquete</span>
+        <input id="f-name" type="text" maxlength="40" required>
+      </label>
+      <label><span data-i18n="field_author">Autor</span>
+        <input id="f-author" type="text" maxlength="30" required>
+      </label>
+      <label><span data-i18n="field_description">Descripción</span>
+        <textarea id="f-description" maxlength="300" rows="3"></textarea>
+      </label>
+      <label><span data-i18n="field_category">Sección</span>
+        <select id="f-category">
+          <option value="temporadas" data-i18n="cat_temporadas">Temporadas pasadas</option>
+          <option value="equipos" data-i18n="cat_equipos">Equipos y ligas</option>
+          <option value="comunidad" data-i18n="cat_comunidad">Comunidad</option>
+        </select>
+      </label>
+      <label class="trap" aria-hidden="true">Website <input id="f-website" type="text" tabindex="-1" autocomplete="off"></label>
+      <label class="check">
+        <input id="f-accept" type="checkbox" required>
+        <span><span data-i18n="field_accept">Tengo derecho a compartir este paquete y acepto las</span> <a href="condiciones.html" target="_blank" data-i18n="terms_short">condiciones</a>.</span>
+      </label>
+      <p class="message" id="upload-message" role="status"></p>
+      <div class="result" id="upload-result" hidden>
+        <code id="upload-link"></code>
+        <button class="btn" type="button" id="copy-upload-link" data-i18n="copy_link">COPIAR ENLACE</button>
+      </div>
+      <div class="actions">
+        <button class="btn" type="button" id="close-upload" data-i18n="close">CERRAR</button>
+        <button class="btn primary" type="submit" id="send-upload" data-i18n="send">SUBIR</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Denunciar -->
+  <dialog id="report-dialog">
+    <form id="report-form" method="dialog">
+      <h2 data-i18n="report_title">Denunciar paquete</h2>
+      <p class="hint" id="report-pack"></p>
+      <label><span data-i18n="report_reason">Motivo</span>
+        <select id="r-reason">
+          <option value="derechos" data-i18n="reason_rights">Infringe derechos (escudos, marcas, música...)</option>
+          <option value="inapropiado" data-i18n="reason_inappropriate">Contenido inapropiado u ofensivo</option>
+          <option value="no_funciona" data-i18n="reason_broken">No funciona o está dañado</option>
+          <option value="otro" data-i18n="reason_other">Otro</option>
+        </select>
+      </label>
+      <label><span data-i18n="report_details">Detalles (si eres el titular de los derechos, dilo aquí)</span>
+        <textarea id="r-details" maxlength="250" rows="3"></textarea>
+      </label>
+      <p class="message" id="report-message" role="status"></p>
+      <div class="actions">
+        <button class="btn" type="button" id="close-report" data-i18n="close">CERRAR</button>
+        <button class="btn danger" type="submit" id="send-report" data-i18n="report_send">DENUNCIAR</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

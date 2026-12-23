@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ByteBall · Paquetes · Condiciones</title>
+  <link rel="icon" href="assets/icon_32.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-inner">
+      <img class="logo" src="assets/icon_256.png" alt="" width="72" height="72">
+      <div>
+        <h1>ByteBall · <span class="lang-es">Condiciones</span><span class="lang-en" hidden>Terms</span></h1>
+        <p class="lead"><a href="index.html" class="lang-es">← Volver a los paquetes</a><a href="index.html" class="lang-en" hidden>← Back to the packs</a></p>
+      </div>
+      <button class="lang" id="lang" type="button" aria-label="Idioma / Language">EN</button>
+    </div>
+  </header>
+
+  <main class="terms">
+    <section class="lang-es">
+      <h2>Qué es esta página</h2>
+      <p>Un lugar para compartir paquetes de datos de ByteBall (plantillas, temporadas pasadas, ligas, formaciones). Los paquetes los suben sus autores; ByteBall no revisa cada paquete antes de publicarlo.</p>
+      <h2>Al subir un paquete</h2>
+      <ul>
+        <li>Declaras que tienes derecho a compartir todo lo que lleva y que no infringe derechos de nadie.</li>
+        <li>Por ahora solo se aceptan paquetes con datos y formaciones. Los escudos y el audio llegarán más adelante.</li>
+        <li>No subas contenido ofensivo, ilegal, con datos personales de otras personas ni que intente dañar el juego.</li>
+        <li>El paquete queda público: cualquiera puede descargarlo e instalarlo en ByteBall.</li>
+      </ul>
+      <h2>Derechos y retirada de contenido</h2>
+      <ul>
+        <li>Los nombres, marcas, escudos y demás elementos de clubes, ligas y selecciones pertenecen a sus dueños. ByteBall no está afiliado a ellos.</li>
+        <li>Si un paquete infringe tus derechos o incumple estas condiciones, pulsa <strong>DENUNCIAR</strong> en ese paquete y cuéntanos el motivo (si eres el titular de los derechos, dilo).</li>
+        <li>Los paquetes denunciados se revisan y, si corresponde, se retiran lo antes posible. Con varias denuncias, un paquete se oculta hasta revisarlo.</li>
+        <li>Podemos retirar cualquier paquete que incumpla estas condiciones.</li>
+      </ul>
+      <h2>Sin garantías</h2>
+      <p>Los paquetes se ofrecen tal cual. Antes de instalar uno encima de tu perfil, ByteBall te deja elegir instalarlo en un perfil nuevo.</p>
+    </section>
+
+    <section class="lang-en" hidden>
+      <h2>What this page is</h2>
+      <p>A place to share ByteBall data packs (squads, past seasons, leagues, formations). Packs are uploaded by their authors; ByteBall does not review each pack before it is published.</p>
+      <h2>When you upload a pack</h2>
+      <ul>
+        <li>You declare that you have the right to share everything in it and that it does not infringe anyone's rights.</li>
+        <li>For now only packs with data and formations are accepted. Crests and audio will come later.</li>
+        <li>Do not upload offensive or illegal content, other people's personal data, or anything meant to harm the game.</li>
+        <li>The pack becomes public: anyone can download it and install it in ByteBall.</li>
+      </ul>
+      <h2>Rights and content removal</h2>
+      <ul>
+        <li>Names, trademarks, crests and other elements of clubs, leagues and national teams belong to their owners. ByteBall is not affiliated with them.</li>
+        <li>If a pack infringes your rights or breaks these terms, press <strong>REPORT</strong> on that pack and tell us why (if you are the rights holder, say so).</li>
+        <li>Reported packs are reviewed and, when appropriate, removed as soon as possible. A pack with several reports is hidden until it is reviewed.</li>
+        <li>We may remove any pack that breaks these terms.</li>
+      </ul>
+      <h2>No warranty</h2>
+      <p>Packs are provided as is. Before installing one on top of your profile, ByteBall lets you install it in a new profile instead.</p>
+    </section>
+  </main>
+
+  <footer><span>ByteBall</span></footer>
+
+  <script>
+    (function () {
+      var asked = new URLSearchParams(location.search).get("lang");
+      var lang = asked || localStorage.getItem("byteball_lang") || ((navigator.language || "es").toLowerCase().indexOf("es") === 0 ? "es" : "en");
+      function apply() {
+        document.documentElement.lang = lang;
+        document.querySelectorAll(".lang-es").forEach(function (n) { n.hidden = lang !== "es"; });
+        document.querySelectorAll(".lang-en").forEach(function (n) { n.hidden = lang !== "en"; });
+        document.getElementById("lang").textContent = lang === "es" ? "EN" : "ES";
+      }
+      document.getElementById("lang").addEventListener("click", function () {
+        lang = lang === "es" ? "en" : "es";
+        localStorage.setItem("byteball_lang", lang);
+        apply();
+      });
+      apply();
+    })();
+  </script>
+</body>
+</html>
