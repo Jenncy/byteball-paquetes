@@ -633,9 +633,7 @@
       }), 4));
     }
     if (summary.changed_teams && summary.changed_teams.length) {
-      var changed = summary.changed_teams.map(function (team) {
-        return team.name + (team.fields && team.fields.length ? " (" + fieldText(team.fields) + ")" : "");
-      });
+      var changed = summary.changed_teams.map(function (team) { return team.name; });
       var extra = Math.max(changed.length - 3, 0) + (Number(summary.more_teams) || 0);
       var text = changed.slice(0, 3).join(", ");
       if (extra) text += " " + fmt("sum_more", extra);
