@@ -89,6 +89,14 @@
         <code id="upload-link"></code>
         <button class="btn" type="button" id="copy-upload-link" data-i18n="copy_link">COPIAR ENLACE</button>
       </div>
+      <div class="keybox" id="upload-key-box" hidden>
+        <strong data-i18n="key_title">Tu llave para eliminarlo</strong>
+        <p class="hint" data-i18n="key_hint">Guárdala: con ella puedes eliminar el paquete desde otro navegador o teléfono.</p>
+        <div class="result">
+          <code id="upload-key"></code>
+          <button class="btn" type="button" id="copy-upload-key" data-i18n="copy_key">COPIAR LLAVE</button>
+        </div>
+      </div>
       <div class="actions">
         <button class="btn" type="button" id="close-upload" data-i18n="close">CERRAR</button>
         <button class="btn primary" type="submit" id="send-upload" data-i18n="send">SUBIR</button>
@@ -133,6 +141,21 @@
         <button class="btn primary" type="submit" id="send-suggest" data-i18n="suggest_send">SUGERIR</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Ver detalles -->
+  <dialog id="detail-dialog" class="detail">
+    <div class="detail-head">
+      <div>
+        <h2 id="detail-title"></h2>
+        <p class="hint" id="detail-meta"></p>
+      </div>
+      <button class="btn small" type="button" id="close-detail" data-i18n="close">CERRAR</button>
+    </div>
+    <div class="detail-body" id="detail-body"></div>
+    <div class="detail-foot">
+      <button class="btn small link" type="button" id="delete-with-key" data-i18n="delete_with_key">¿Lo subiste tú? ELIMINAR CON MI LLAVE</button>
+    </div>
   </dialog>
 
   <script src="config.js"></script>

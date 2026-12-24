@@ -53,9 +53,10 @@ Las columnas nuevas aparecen solas al final de la hoja la primera vez que se use
 | copias | los archivos en Drive (no los toques) |
 | sugerencias | "¿OTRA SECCIÓN?" de la página: con 3 iguales, el paquete se mueve solo (no a los oficiales) |
 | origen | `juego` o `página`: desde dónde se subió (la insignia de la página) |
-| resumen | qué trae (equipos nuevos, cambiados, ligas, formaciones), lo que enseña la página |
+| resumen | qué trae (equipos nuevos, cambiados, jugadores, ligas, estadios, formaciones), lo que enseña la tarjeta de la página |
 | llave | la huella de la llave de quien lo subió (para que pueda quitarlo; no la toques) |
 | votos / estrellas | las valoraciones: la media es estrellas ÷ votos |
+| detalle | el archivo con lo que trae en detalle (plantillas, cambios, formaciones, créditos), en la carpeta `detalles`: lo lee VER DETALLES (no lo toques) |
 
 - **Retirar un paquete:** pon su estado en `retirado` y usa el menú **ByteBall → Aplicar retiradas**:
   sus archivos van a la papelera de Drive y ya no se pueden bajar.
@@ -74,3 +75,14 @@ Las columnas nuevas aparecen solas al final de la hoja la primera vez que se use
 - Solo datos y formaciones: si un paquete lleva escudos o canciones, se rechaza con "próximamente".
 - Cada paquete se guarda 3 veces: si Google bloquea una copia por demasiadas descargas, el juego
   baja otra sola.
+
+## Qué trae y VER DETALLES
+
+- El programa saca de los datos de cada paquete lo que trae (igual si se subió desde el juego o desde la
+  página) y lo guarda: el resumen en la columna `resumen` y el detalle en un archivo de la carpeta
+  `ByteBall · Paquetes/detalles`.
+- Los paquetes subidos con una versión anterior del programa se ponen al día solos la primera vez que
+  alguien abre la página (como mucho 15 segundos por vez; si hay muchos, siguen en las siguientes).
+- La página pone los nombres de fábrica del juego ("antes → ahora") con `data/base.json` y
+  `data/base_players.json`. Si cambian los datos de fábrica del juego, se rehacen con
+  `python tools/base_index.py <carpeta del juego>`.

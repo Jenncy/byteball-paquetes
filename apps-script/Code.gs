@@ -8,7 +8,8 @@
  * - por ahora solo se aceptan paquetes de DATOS y FORMACIONES (escudos y audio: próximamente).
  *
  * Lo que responde (la URL de la aplicación web, ".../exec"):
- *   GET  ?action=list        lista pública para la página
+ *   GET  ?action=list        lista pública para la página (con "Qué trae" de cada uno)
+ *   GET  ?action=detail&id=  lo que trae un paquete en detalle (VER DETALLES de la página)
  *   GET  ?action=catalog     catálogo para el juego (solo los oficiales)
  *   GET  ?pack=ID            la ficha que el juego baja al pegar el enlace (sus copias)
  *   POST {action:"upload"}   subir un paquete (desde la página o desde el juego: source "juego")
@@ -34,12 +35,17 @@ var CONFIG = {
   ALLOWED_FILES: ['pack.json', 'data/overrides.json', 'formations/formations.json'],
   USER_CATEGORIES: ['temporadas', 'equipos', 'comunidad'],
   PACK_FORMAT: 'byteball-pack',
-  LINK_FORMAT: 'byteball-pack-link'
+  LINK_FORMAT: 'byteball-pack-link',
+  DETAIL_FOLDER: 'detalles',          // lo que trae cada paquete en detalle (lo lee VER DETALLES)
+  MIGRATE_SECONDS: 15                  // al abrir la lista, rehace como mucho tanto los de antes
 };
+
+// Versión de "Qué trae" y del detalle: los paquetes con una anterior se rehacen solos (listPublic_).
+var DETAIL_VERSION = 3;
 
 var HEADERS = ['id', 'estado', 'oficial', 'categoria', 'nombre', 'autor', 'descripcion', 'contenido',
   'bytes', 'fecha', 'copias', 'denuncias', 'descargas', 'motivos', 'sugerencias', 'origen', 'resumen', 'llave',
-  'votos', 'estrellas'];
+  'votos', 'estrellas', 'detalle'];
 var COL = {};
 HEADERS.forEach(function (name, i) { COL[name] = i; });
 
@@ -94,7 +100,9 @@ function aplicarRetiradas() {
     String(values[r][COL.copias]).split(',').forEach(function (id) {
       try { DriveApp.getFileById(id).setTrashed(true); } catch (err) { /* ya no estaba */ }
     });
+    trashDetail_(values[r][COL.detalle]);
     sheet.getRange(r + 1, COL.copias + 1).setValue('');
+    if (COL.detalle < values[r].length) sheet.getRange(r + 1, COL.detalle + 1).setValue('');
     done++;
   }
   SpreadsheetApp.getUi().alert(done + ' paquete(s) retirado(s): sus archivos están en la papelera de Drive.');
@@ -107,7 +115,8 @@ function doGet(e) {
   var p = (e && e.parameter) || {};
   try {
     if (p.pack) return json_(packCard_(String(p.pack)));
-    if (p.action === 'list') return json_({ ok: true, packs: listPublic_() });
+    if (p.action === 'list') return json_({ ok: true, version: DETAIL_VERSION, packs: listPublic_() });
+    if (p.action === 'detail') return detailResponse_(String(p.id || ''));
     if (p.action === 'catalog') return json_(catalog_());
     return json_({ ok: true, service: 'byteball-packs' });
   } catch (err) {
@@ -115,9 +124,85 @@ function doGet(e) {
   }
 }
 
-/** Lo que ve la página: los publicados (sin los archivos). */
+/** Lo que ve la página: los publicados (sin los archivos). Los subidos con una versión anterior del
+ * programa rehacen su "Qué trae" (como mucho MIGRATE_SECONDS por vez; los demás, la próxima). */
 function listPublic_() {
-  return rows_().filter(function (row) { return row.estado === STATE_PUBLISHED; }).map(publicInfo_);
+  var published = rows_().filter(function (row) { return row.estado === STATE_PUBLISHED; });
+  var stale = published.filter(function (row) { return summaryVersion_(row) < DETAIL_VERSION && row.copias; });
+  if (stale.length) {
+    var lock = LockService.getScriptLock();
+    if (lock.tryLock(1000)) {
+      try {
+        var start = Date.now();
+        for (var i = 0; i < stale.length && (Date.now() - start) / 1000 < CONFIG.MIGRATE_SECONDS; i++) {
+          try { refreshDetail_(stale[i]); } catch (err) { /* su archivo no se lee: queda el de antes */ }
+        }
+      } finally {
+        lock.releaseLock();
+      }
+    }
+  }
+  return published.map(publicInfo_);
+}
+
+function summaryVersion_(row) {
+  try { return Number((JSON.parse(row.resumen || '{}') || {}).v) || 0; } catch (err) { return 0; }
+}
+
+/** Rehace el detalle y el resumen de una fila desde su paquete (la primera copia que se lea). */
+function refreshDetail_(row) {
+  var ids = String(row.copias || '').split(',').filter(String);
+  for (var i = 0; i < ids.length; i++) {
+    var bytes;
+    try { bytes = DriveApp.getFileById(ids[i]).getBlob().getBytes(); } catch (err) { continue; }
+    var check = checkPack_(bytes);
+    if (!check.ok) continue;
+    var detail = detailFromPack_(check.data, check.formations, check.info);
+    var fileId = saveDetail_(row.id, detail, row.detalle);
+    var summary = summaryOf_(detail);
+    var found = findRow_(row.id);
+    if (!found) return;
+    found.sheet.getRange(found.index + 1, COL.resumen + 1).setValue(JSON.stringify(summary));
+    found.sheet.getRange(found.index + 1, COL.detalle + 1).setValue(fileId);
+    row.resumen = JSON.stringify(summary);
+    row.detalle = fileId;
+    return;
+  }
+}
+
+/** El detalle de un paquete publicado, tal cual se guardó (o rehecho si aún no lo tiene). */
+function detailResponse_(id) {
+  var found = findRow_(id);
+  if (!found || found.row.estado !== STATE_PUBLISHED) return json_({ ok: false, error: 'not_found' });
+  var text = '';
+  if (found.row.detalle) {
+    try { text = DriveApp.getFileById(String(found.row.detalle)).getBlob().getDataAsString('UTF-8'); } catch (err) { text = ''; }
+  }
+  if (!text) {
+    refreshDetail_(found.row);
+    if (!found.row.detalle) return json_({ ok: false, error: 'not_found' });
+    text = DriveApp.getFileById(String(found.row.detalle)).getBlob().getDataAsString('UTF-8');
+  }
+  return ContentService.createTextOutput('{"ok":true,"detail":' + text + '}').setMimeType(ContentService.MimeType.JSON);
+}
+
+/** Guarda el detalle en la carpeta "detalles" (en lugar del de antes, si lo había). Su id. */
+function saveDetail_(packId, detail, previousId) {
+  if (previousId) {
+    try { DriveApp.getFileById(String(previousId)).setTrashed(true); } catch (err) { /* ya no estaba */ }
+  }
+  return detailFolder_().createFile(packId + '.json', JSON.stringify(detail), MimeType.PLAIN_TEXT).getId();
+}
+
+function detailFolder_() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty('DETAIL_FOLDER');
+  if (id) {
+    try { return DriveApp.getFolderById(id); } catch (err) { /* la borraron: otra */ }
+  }
+  var folder = folderByName_(folderByName_(DriveApp.getRootFolder(), CONFIG.FOLDER_NAME), CONFIG.DETAIL_FOLDER);
+  props.setProperty('DETAIL_FOLDER', folder.getId());
+  return folder;
 }
 
 function publicInfo_(row) {
@@ -234,9 +319,11 @@ function upload_(body) {
   row[COL.motivos] = '';
   row[COL.sugerencias] = '';
   row[COL.origen] = body.source === 'juego' ? 'juego' : 'página';
-  // Qué trae: el resumen del juego (con los nombres) o, desde la página, uno sacado de los datos.
-  var summary = body.source === 'juego' && isObject_(body.summary) ? cleanSummary_(body.summary) : summaryFromData_(check.data, check.formations);
-  row[COL.resumen] = JSON.stringify(summary);
+  // Qué trae (lo mismo desde el juego que desde la página): sacado de sus datos; la página pone los
+  // nombres de fábrica de lo que solo va por su id (data/base.json).
+  var detail = detailFromPack_(check.data, check.formations, check.info);
+  row[COL.resumen] = JSON.stringify(summaryOf_(detail));
+  row[COL.detalle] = saveDetail_(id, detail, '');
   // La llave para quitarlo: solo la recibe quien lo sube; aquí se guarda su huella, no la llave.
   var key = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
   row[COL.llave] = keyHash_(key);
@@ -282,6 +369,7 @@ function checkPack_(bytes) {
     ok: true,
     data: found['data/overrides.json'] || {},
     formations: found['formations/formations.json'] || {},
+    info: info,
     contents: {
       data: found['data/overrides.json'] ? (Number(listed.data) || 0) : 0,
       formations: found['formations/formations.json'] ? (Number(listed.formations) || 0) : 0,
@@ -357,8 +445,10 @@ function deleteOwn_(body) {
   String(found.row.copias || '').split(',').filter(String).forEach(function (fileId) {
     try { DriveApp.getFileById(fileId).setTrashed(true); } catch (err) { /* ya no estaba */ }
   });
+  trashDetail_(found.row.detalle);
   found.sheet.getRange(line, COL.estado + 1).setValue(STATE_REMOVED);
   found.sheet.getRange(line, COL.copias + 1).setValue('');
+  found.sheet.getRange(line, COL.detalle + 1).setValue('');
   found.sheet.getRange(line, COL.motivos + 1).setValue(('Quitado por quien lo subió.\n' + String(found.row.motivos || '')).slice(0, 4000));
   return { ok: true };
 }
@@ -384,77 +474,213 @@ function rate_(body) {
 
 // --- Ayudas ---------------------------------------------------------------------------------------
 
+function trashDetail_(fileId) {
+  if (!fileId) return;
+  try { DriveApp.getFileById(String(fileId)).setTrashed(true); } catch (err) { /* ya no estaba */ }
+}
+
 function keyHash_(key) {
   return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, key, Utilities.Charset.UTF_8).map(function (b) {
     return ('0' + (b & 0xff).toString(16)).slice(-2);
   }).join('');
 }
 
-/** El resumen que manda el juego, limpio: solo lo que la página sabe enseñar, textos cortos y listas
- * cortas. */
-function cleanSummary_(input) {
-  var out = {};
-  function names(list, max) {
-    return (Array.isArray(list) ? list : []).slice(0, max).map(function (item) { return clean_(item, 60); }).filter(String);
-  }
-  if (Array.isArray(input.new_teams)) {
-    out.new_teams = input.new_teams.slice(0, 50).filter(isObject_).map(function (team) {
-      return { name: clean_(team.name, 40), players: Math.max(0, Math.min(999, Number(team.players) || 0)) };
-    });
-  }
-  if (Array.isArray(input.changed_teams)) {
-    out.changed_teams = input.changed_teams.slice(0, 50).filter(isObject_).map(function (team) {
-      return { name: clean_(team.name, 40), fields: names(team.fields, 12) };
-    });
-  }
-  if (Array.isArray(input.leagues)) out.leagues = names(input.leagues, 50);
-  if (Array.isArray(input.formations)) out.formations = names(input.formations, 50);
-  ['players', 'stadiums', 'countries', 'competitions', 'more_teams'].forEach(function (key) {
-    var value = Number(input[key]) || 0;
-    if (value > 0) out[key] = Math.min(999999, value);
+// --- Qué trae: el detalle y el resumen de un paquete ------------------------------------------------
+// Los ids que empiezan por USR_ son lo creado (equipos, jugadores, ligas...): nuevo. Los demás son los
+// de fábrica que el paquete cambia; la página pone sus nombres de fábrica (data/base.json).
+
+var TEAM_FIELDS = ['name', 'short_name', 'kits', 'crest_shape', 'stadium', 'league', 'country', 'prestige',
+  'formation', 'roles', 'lineup', 'squad', 'rest_of_world', 'players'];
+var PLAYER_FIELDS = ['name', 'number', 'position', 'team', 'nationality', 'age', 'foot', 'height', 'sex',
+  'appearance', 'attributes', 'traits'];
+// La media de un jugador según su puesto (los pesos del juego: data/catalogs/positions.json).
+var POSITION_WEIGHTS = {
+  POR: { goalkeeper: 50, physical: 20, speed: 15, defense: 15 },
+  DEF: { defense: 40, physical: 25, speed: 20, pass: 15 },
+  MED: { pass: 35, physical: 20, speed: 20, defense: 15, shoot: 10 },
+  DEL: { shoot: 40, speed: 30, pass: 20, physical: 10 }
+};
+var FORMATS = ['FUTBOL_11', 'FUTBOL_7', 'ARCADE_5', 'STREET_5', 'STREET_5_MINI'];  // data/tuning/pitch_formats.json
+
+function isCreated_(id) {
+  return /^USR_/.test(String(id));
+}
+
+function knownFields_(record, known) {
+  return Object.keys(record).filter(function (key) { return known.indexOf(key) >= 0; });
+}
+
+function color_(value) {
+  return /^#[0-9a-fA-F]{6}$/.test(String(value || '')) ? String(value) : '';
+}
+
+function number_(value, max) {
+  var n = Math.round(Number(value) || 0);
+  return n > 0 && n <= max ? n : 0;
+}
+
+function overall_(record) {
+  var weights = POSITION_WEIGHTS[record.position];
+  if (!weights || !isObject_(record.attributes)) return 0;
+  var total = 0;
+  var sum = 0;
+  Object.keys(weights).forEach(function (attribute) {
+    total += weights[attribute];
+    sum += (Number(record.attributes[attribute]) || 0) * weights[attribute];
   });
+  return total ? Math.round(sum / total) : 0;
+}
+
+/** Un jugador: [id, nombre, puesto, dorsal, edad, media, equipo, campos que cambia separados por comas]. */
+function playerRow_(id, record) {
+  return [clean_(id, 40), clean_(record.name, 40), POSITION_WEIGHTS[record.position] ? record.position : '',
+    number_(record.number, 99), number_(record.age, 60), overall_(record), clean_(record.team, 40),
+    knownFields_(record, PLAYER_FIELDS).join(',')];
+}
+
+/** Los créditos de pack.json (licencia, créditos y fuentes), limpios: textos cortos y solo enlaces web. */
+function packInfo_(info) {
+  info = isObject_(info) ? info : {};
+  var out = {};
+  if (info.license) out.license = clean_(info.license, 40);
+  if (Array.isArray(info.credits)) {
+    out.credits = info.credits.slice(0, 12).map(function (item) { return clean_(item, 240); }).filter(String);
+  }
+  if (Array.isArray(info.sources)) {
+    out.sources = info.sources.slice(0, 60).map(function (item) { return String(item || '').trim(); }).filter(function (url) {
+      return /^https?:\/\/[^\s"'<>]{3,300}$/.test(url);
+    });
+  }
   return out;
 }
 
-/** Un resumen sacado de los datos (lo que se sube desde la página): equipos nuevos con su nombre,
- * cuántos cambiados, jugadores, ligas renombradas y formaciones. */
-function summaryFromData_(data, formations) {
-  var out = {};
+/** Lo que trae un paquete en detalle: equipos (con sus plantillas), jugadores sueltos, ligas, estadios,
+ * países, copas, formaciones (con dónde va cada uno) y los créditos. */
+function detailFromPack_(data, formations, info) {
+  data = isObject_(data) ? data : {};
   var teams = isObject_(data.teams) ? data.teams : {};
   var players = isObject_(data.players) ? data.players : {};
-  var perTeam = {};
+  var detail = { v: DETAIL_VERSION, info: packInfo_(info), teams: [], players: [], leagues: [], stadiums: [],
+    countries: [], competitions: [], formations: [] };
+  var squads = {};
   Object.keys(players).forEach(function (id) {
-    var team = String((players[id] || {}).team || '');
-    perTeam[team] = (perTeam[team] || 0) + 1;
-  });
-  var created = [];
-  var changed = [];
-  Object.keys(teams).forEach(function (id) {
-    var record = teams[id] || {};
-    if (/^USR_T/.test(id) && record.name) {
-      created.push({ name: clean_(record.name, 40), players: perTeam[id] || 0 });
+    var record = isObject_(players[id]) ? players[id] : {};
+    var row = playerRow_(id, record);
+    var team = String(record.team || '');
+    if (team && Object.prototype.hasOwnProperty.call(teams, team)) {
+      (squads[team] = squads[team] || []).push(row);
     } else {
-      var fields = Object.keys(record).filter(function (key) { return key !== 'id' && key !== 'schema' && key !== 'players'; });
-      changed.push({ name: clean_(record.name || id, 40), fields: fields.slice(0, 12) });
+      detail.players.push(row);
     }
   });
-  if (created.length) out.new_teams = created.slice(0, 50);
-  if (changed.length) out.changed_teams = changed.slice(0, 50);
-  if (changed.length > 50) out.more_teams = changed.length - 50;
-  var createdPlayers = created.reduce(function (sum, team) { return sum + team.players; }, 0);
-  var otherPlayers = Object.keys(players).length - createdPlayers;
-  if (otherPlayers > 0) out.players = otherPlayers;
-  if (isObject_(data.leagues)) {
-    var leagues = Object.keys(data.leagues).map(function (id) { return clean_((data.leagues[id] || {}).name || id, 60); });
-    if (leagues.length) out.leagues = leagues.slice(0, 50);
+  Object.keys(teams).forEach(function (id) {
+    var record = isObject_(teams[id]) ? teams[id] : {};
+    var team = { id: clean_(id, 40), isNew: isCreated_(id), fields: knownFields_(record, TEAM_FIELDS) };
+    if (record.name) team.name = clean_(record.name, 40);
+    if (record.short_name) team.short = clean_(record.short_name, 6);
+    if (record.country) team.country = clean_(record.country, 8);
+    if (typeof record.league === 'string' && record.league) team.league = clean_(record.league, 40);
+    if (record.rest_of_world === true) team.rest = true;
+    if (isObject_(record.kits) && isObject_(record.kits.home) && isObject_(record.kits.home.colors)) {
+      var colors = [color_(record.kits.home.colors.primary), color_(record.kits.home.colors.secondary)].filter(String);
+      if (colors.length) team.colors = colors;
+    }
+    if (Array.isArray(record.lineup)) team.xi = record.lineup.slice(0, 11).map(function (item) { return clean_(item, 40); });
+    if (isObject_(record.roles) && record.roles.captain) team.captain = clean_(record.roles.captain, 40);
+    if (Array.isArray(record.squad)) team.callups = record.squad.length;
+    team.players = (squads[id] || []).sort(function (a, b) { return (a[3] || 99) - (b[3] || 99); });
+    detail.teams.push(team);
+  });
+  ['leagues', 'stadiums', 'countries', 'competitions'].forEach(function (kind) {
+    var table = isObject_(data[kind]) ? data[kind] : {};
+    Object.keys(table).forEach(function (id) {
+      var record = isObject_(table[id]) ? table[id] : {};
+      var item = { id: clean_(id, 40) };
+      if (isCreated_(id)) item.isNew = true;
+      if (record.name) item.name = clean_(record.name, 60);
+      if (kind === 'leagues') {
+        if (record.country) item.country = clean_(record.country, 8);
+        if (Array.isArray(record.teams)) item.teams = record.teams.length;
+      }
+      if (kind === 'stadiums') {
+        if (record.city) item.city = clean_(record.city, 40);
+        if (record.capacity) item.capacity = number_(record.capacity, 300000);
+      }
+      detail[kind].push(item);
+    });
+  });
+  var items = isObject_(formations) && Array.isArray(formations.items) ? formations.items : [];
+  items.slice(0, 200).forEach(function (item) {
+    if (!isObject_(item)) return;
+    var slots = (Array.isArray(item.slots) ? item.slots : []).slice(0, 11).filter(isObject_).map(function (slot) {
+      var at = Array.isArray(slot.attack) ? slot.attack : [];
+      return [POSITION_WEIGHTS[slot.position] ? slot.position : '', Math.max(0, Math.min(1, Number(at[0]) || 0)), Math.max(0, Math.min(1, Number(at[1]) || 0))];
+    });
+    detail.formations.push({ name: clean_(item.name, 40), format: FORMATS.indexOf(item.format) >= 0 ? item.format : '', slots: slots });
+  });
+  return detail;
+}
+
+/** "Qué trae" para la tarjeta: cuántos de cada cosa y los primeros nombres; more: si VER DETALLES
+ * enseña algo más. */
+function summaryOf_(detail) {
+  var out = { v: DETAIL_VERSION };
+  var created = detail.teams.filter(function (team) { return team.isNew; });
+  var changed = detail.teams.filter(function (team) { return !team.isNew; });
+  var inTeams = 0;
+  var newPlayers = 0;
+  var changedPlayers = 0;
+  var playerFields = {};
+  var allPlayers = detail.players.slice();
+  detail.teams.forEach(function (team) { allPlayers = allPlayers.concat(team.players); });
+  allPlayers.forEach(function (row) {
+    if (isCreated_(row[0])) newPlayers++; else changedPlayers++;
+    String(row[7] || '').split(',').filter(String).forEach(function (field) { playerFields[field] = (playerFields[field] || 0) + 1; });
+  });
+  created.forEach(function (team) { inTeams += team.players.length; });
+  if (created.length) {
+    out.teams_new = created.length;
+    out.new_list = created.slice(0, 6).map(function (team) { return { name: team.name || team.id, players: team.players.length }; });
+    out.new_players_in_teams = inTeams;
+  }
+  if (changed.length) {
+    var fields = {};
+    changed.forEach(function (team) {
+      team.fields.forEach(function (field) { fields[field] = (fields[field] || 0) + 1; });
+      if (team.players.length) fields.players = (fields.players || 0) + 1000;  // trae su plantilla: primero
+    });
+    out.teams_changed = changed.length;
+    out.changed_list = changed.slice(0, 6).map(function (team) { return team.name ? { id: team.id, name: team.name } : { id: team.id }; });
+    out.changed_fields = topKeys_(fields, 4);
+    out.national = changed.every(function (team) { return /^NAT_/.test(team.id); });
+  }
+  if (newPlayers > inTeams) out.players_new = newPlayers - inTeams;
+  if (changedPlayers) {
+    out.players_changed = changedPlayers;
+    out.player_fields = topKeys_(playerFields, 3);
+  }
+  var newLeagues = detail.leagues.filter(function (item) { return item.isNew; });
+  if (newLeagues.length) out.leagues_new = newLeagues.length;
+  if (detail.leagues.length - newLeagues.length) out.leagues_changed = detail.leagues.length - newLeagues.length;
+  if (detail.leagues.length) {
+    out.league_list = detail.leagues.slice(0, 4).map(function (item) { return item.name ? { id: item.id, name: item.name } : { id: item.id }; });
   }
   ['stadiums', 'countries', 'competitions'].forEach(function (kind) {
-    if (isObject_(data[kind]) && Object.keys(data[kind]).length) out[kind] = Object.keys(data[kind]).length;
+    if (detail[kind].length) out[kind] = detail[kind].length;
   });
-  if (isObject_(formations) && Array.isArray(formations.items) && formations.items.length) {
-    out.formations = formations.items.slice(0, 50).map(function (item) { return clean_((item || {}).name || '', 40); }).filter(String);
+  if (detail.formations.length) {
+    out.formations = detail.formations.length;
+    out.formation_list = detail.formations.slice(0, 4).map(function (item) { return item.name; });
   }
+  out.more = detail.teams.some(function (team) { return team.players.length > 0; }) || detail.teams.length > 6 ||
+    detail.players.length > 0 || detail.leagues.length > 4 || detail.stadiums.length > 0 || detail.countries.length > 0 ||
+    detail.competitions.length > 0 || detail.formations.length > 0 || !!(detail.info.credits && detail.info.credits.length);
   return out;
+}
+
+/** Las claves más repetidas de un recuento (como mucho max). */
+function topKeys_(counts, max) {
+  return Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; }).slice(0, max);
 }
 
 function isObject_(value) {
